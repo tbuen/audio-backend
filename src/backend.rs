@@ -269,6 +269,11 @@ impl Backend {
         }
     }
 
+    pub fn fileview_synced(&self) -> bool {
+        let f = self.fileview.lock().unwrap();
+        !f.prefix().is_empty()
+    }
+
     pub fn fileview_current(&self) -> Vec<String> {
         let f = self.fileview.lock().unwrap();
         let mut current: Vec<String> = f.current().split('/').map(ToOwned::to_owned).collect();
