@@ -10,16 +10,11 @@ pub enum Event {
     InfoSPIFlash(SPIFlash),
     WiFiScanResult(Vec<Network>),
     WiFiNetworkList(Vec<String>),
-    WiFiSetNetwork,
-    WiFiDeleteNetwork,
     FileSync(FileSync),
     TagSync(TagSync),
-    PlayTrack,
-    Stop,
-    Pause,
-    SetVolume,
     Volume(i32),
     AudioState(AudioState),
+    Ok,
     Error(Error),
 }
 

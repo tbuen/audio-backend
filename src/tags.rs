@@ -83,6 +83,10 @@ impl TagView {
         self.rebuild_database();
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
     pub(crate) fn current(&self) -> &Vec<String> {
         &self.current
     }

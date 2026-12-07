@@ -107,6 +107,7 @@ struct SharedData {
     ap_mode: bool,
     filesync: bool,
     tagsync: Option<String>,
+    current_track: Option<String>,
 }
 
 impl Backend {
@@ -250,6 +251,11 @@ impl Backend {
         }
     }
 
+    pub fn files_synced(&self) -> bool {
+        let f = self.fileview.lock().unwrap();
+        !f.prefix().is_empty()
+    }
+
     pub fn sync_tags(&self) {
         let (mutex, _) = &*self.shared;
         let mut data = mutex.lock().unwrap();
@@ -269,9 +275,9 @@ impl Backend {
         }
     }
 
-    pub fn fileview_synced(&self) -> bool {
-        let f = self.fileview.lock().unwrap();
-        !f.prefix().is_empty()
+    pub fn tags_synced(&self) -> bool {
+        let t = self.tagview.lock().unwrap();
+        !t.is_empty()
     }
 
     pub fn fileview_current(&self) -> Vec<String> {
@@ -291,6 +297,27 @@ impl Backend {
         f.content()
     }
 
+    pub fn fileview_sync(&self) -> bool {
+        let (mutex, _) = &*self.shared;
+        let data = mutex.lock().unwrap();
+        let mut result = false;
+        if let Some(track) = &data.current_track {
+            let mut view = self.fileview.lock().unwrap();
+            if let Some(t) = track.strip_prefix(view.prefix()) {
+                view.change(ChangeDirection::ToRoot).unwrap();
+                let dirs: Vec<&str> = t.split('/').collect();
+                let dirs = &dirs[1..dirs.len() - 1];
+                result = true;
+                for d in dirs {
+                    if view.change(ChangeDirection::ToChild(d)).is_err() {
+                        result = false;
+                    }
+                }
+            }
+        }
+        result
+    }
+
     pub fn tagview_current(&self) -> Vec<String> {
         let t = self.tagview.lock().unwrap();
         t.current().clone()
@@ -304,6 +331,22 @@ impl Backend {
     pub fn tagview_content(&self) -> TagViewContent {
         let t = self.tagview.lock().unwrap();
         t.content()
+    }
+
+    pub fn tagview_sync(&self) -> bool {
+        let (mutex, _) = &*self.shared;
+        let data = mutex.lock().unwrap();
+        let mut result = false;
+        if let Some(track) = &data.current_track {
+            let mut view = self.tagview.lock().unwrap();
+            if let Some(tag) = view.tag(track).cloned() {
+                view.change(ChangeDirection::ToRoot).unwrap();
+                result = !(view.change(ChangeDirection::ToChild(&tag.genre)).is_err()
+                    || view.change(ChangeDirection::ToChild(&tag.artist)).is_err()
+                    || view.change(ChangeDirection::ToChild(&tag.album)).is_err());
+            }
+        }
+        result
     }
 
     pub fn tag(&self, file: &str) -> Option<Tag> {
@@ -562,9 +605,7 @@ impl Backend {
         _com: &Com,
         _json: &Handler,
         tx: &Sender<Event>,
-        //mut _data: MutexGuard<'_, SharedData>,
-        _shared: Arc<(Mutex<SharedData>, Condvar)>,
-        //database: &Database,
+        shared: Arc<(Mutex<SharedData>, Condvar)>,
         fs: Option<&mut SyncFiles>,
         ts: Option<&mut SyncTags>,
     ) {
@@ -645,20 +686,6 @@ impl Backend {
                     }
                     Err(e) => tx.send(Event::Error(e.into())).unwrap(),
                 },
-                Response::SetNetwork(res) => match res {
-                    Ok(_empty) => {
-                        let evt = Event::WiFiSetNetwork;
-                        tx.send(evt).unwrap();
-                    }
-                    Err(e) => tx.send(Event::Error(e.into())).unwrap(),
-                },
-                Response::DeleteNetwork(res) => match res {
-                    Ok(_empty) => {
-                        let evt = Event::WiFiDeleteNetwork;
-                        tx.send(evt).unwrap();
-                    }
-                    Err(e) => tx.send(Event::Error(e.into())).unwrap(),
-                },
                 Response::FileList(resp) => {
                     if let Some(fs) = fs {
                         fs.insert_response(resp);
@@ -669,30 +696,14 @@ impl Backend {
                         ts.insert_response(resp);
                     }
                 }
-                Response::PlayTrack(res) => match res {
+                Response::SetNetwork(res)
+                | Response::DeleteNetwork(res)
+                | Response::PlayTrack(res)
+                | Response::Stop(res)
+                | Response::Pause(res)
+                | Response::SetVolume(res) => match res {
                     Ok(_empty) => {
-                        let evt = Event::PlayTrack;
-                        tx.send(evt).unwrap();
-                    }
-                    Err(e) => tx.send(Event::Error(e.into())).unwrap(),
-                },
-                Response::Stop(res) => match res {
-                    Ok(_empty) => {
-                        let evt = Event::Stop;
-                        tx.send(evt).unwrap();
-                    }
-                    Err(e) => tx.send(Event::Error(e.into())).unwrap(),
-                },
-                Response::Pause(res) => match res {
-                    Ok(_empty) => {
-                        let evt = Event::Pause;
-                        tx.send(evt).unwrap();
-                    }
-                    Err(e) => tx.send(Event::Error(e.into())).unwrap(),
-                },
-                Response::SetVolume(res) => match res {
-                    Ok(_empty) => {
-                        let evt = Event::SetVolume;
+                        let evt = Event::Ok;
                         tx.send(evt).unwrap();
                     }
                     Err(e) => tx.send(Event::Error(e.into())).unwrap(),
@@ -704,7 +715,15 @@ impl Backend {
                     tx.send(evt).unwrap();
                 }
                 Notification::AudioState(state) => {
-                    let evt = Event::AudioState(state.into());
+                    let (mutex, ..) = &*shared;
+                    let mut data = mutex.lock().unwrap();
+                    let s = state.into();
+                    if let AudioState::Play { file, .. } | AudioState::Pause { file, .. } = &s {
+                        data.current_track.replace(file.clone());
+                    } else {
+                        data.current_track.take();
+                    }
+                    let evt = Event::AudioState(s);
                     tx.send(evt).unwrap();
                 }
             },
