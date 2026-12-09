@@ -146,14 +146,16 @@ impl TagView {
                         vec.push((k, v));
                     }
                     vec.sort_unstable_by_key(|t| t.1);
-                    TagViewContent::Tracks(
-                        vec.into_iter()
+                    TagViewContent::Tracks {
+                        list: vec
+                            .into_iter()
                             .map(|(s, t)| Element {
                                 name: t.title.clone(),
                                 file: s.clone(),
                             })
                             .collect(),
-                    )
+                        playing: None,
+                    }
                 } else {
                     let mut vec = Vec::new();
                     for (k, v) in albums {
@@ -161,17 +163,26 @@ impl TagView {
                     }
                     vec.sort_unstable_by_key(|a| a.0);
                     vec.sort_by_key(|a| a.1);
-                    TagViewContent::Albums(vec.into_iter().map(|(a, _)| a.clone()).collect())
+                    TagViewContent::Albums {
+                        list: vec.into_iter().map(|(a, _)| a.clone()).collect(),
+                        playing: None,
+                    }
                 }
             } else {
                 let mut artists: Vec<String> = artists.keys().cloned().collect();
                 artists.sort_unstable();
-                TagViewContent::Artists(artists)
+                TagViewContent::Artists {
+                    list: artists,
+                    playing: None,
+                }
             }
         } else {
             let mut genres: Vec<String> = self.genres.keys().cloned().collect();
             genres.sort_unstable();
-            TagViewContent::Genres(genres)
+            TagViewContent::Genres {
+                list: genres,
+                playing: None,
+            }
         }
     }
 

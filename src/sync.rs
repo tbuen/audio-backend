@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use log::{error, info};
 
-use crate::backend::Element;
+use crate::Element;
 use crate::common::jsonrpc;
 use crate::files::FileView;
 use crate::json::{FileList, TrackInfo};

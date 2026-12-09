@@ -98,7 +98,10 @@ impl FileView {
 
     pub(crate) fn content(&self) -> FileViewContent {
         if self.prefix.is_empty() {
-            FileViewContent::Folders(Vec::new())
+            FileViewContent::Folders {
+                list: Vec::new(),
+                playing: None,
+            }
         } else {
             let p = format!("{}{}", self.prefix, self.current);
             let cnt = self.map.get(&p).unwrap();
@@ -114,14 +117,14 @@ impl FileView {
         ) {
             if let Some(v) = map.get(dir) {
                 match v {
-                    FileViewContent::Folders(folders) => {
-                        for f in folders {
-                            add_all_tracks_in_tree(&format!("{dir}/{f}"), vec, map);
+                    FileViewContent::Folders { list, .. } => {
+                        for e in list {
+                            add_all_tracks_in_tree(&format!("{dir}/{e}"), vec, map);
                         }
                     }
-                    FileViewContent::Files { tracks, .. } => {
-                        for t in tracks {
-                            vec.push(t.file.clone());
+                    FileViewContent::Files { list, .. } => {
+                        for e in list {
+                            vec.push(e.file.clone());
                         }
                     }
                 }
@@ -147,11 +150,14 @@ impl FileView {
                             if let Ok(cache) = serde_json::from_str::<Cache>(&content) {
                                 self.prefix = cache.prefix;
                                 for entry in cache.entries {
-                                    if let Some(folders) = entry.folders {
-                                        let cnt = FileViewContent::Folders(folders);
+                                    if let Some(list) = entry.folders {
+                                        let cnt = FileViewContent::Folders {
+                                            list,
+                                            playing: None,
+                                        };
                                         self.map.insert(entry.path, cnt);
                                     } else if let Some(tracks) = entry.tracks {
-                                        let tracks = tracks
+                                        let list = tracks
                                             .into_iter()
                                             .map(|n| Element {
                                                 file: format!("{}/{}", entry.path, n),
@@ -162,7 +168,11 @@ impl FileView {
                                             file: format!("{}/{}", entry.path, n),
                                             name: n,
                                         });
-                                        let cnt = FileViewContent::Files { cover, tracks };
+                                        let cnt = FileViewContent::Files {
+                                            cover,
+                                            list,
+                                            playing: None,
+                                        };
                                         self.map.insert(entry.path, cnt);
                                     }
                                 }
@@ -194,17 +204,17 @@ impl FileView {
                         let mut entries = Vec::new();
                         for (k, v) in &self.map {
                             let entry = match v {
-                                FileViewContent::Folders(folders) => CacheEntry {
+                                FileViewContent::Folders { list, .. } => CacheEntry {
                                     path: k.clone(),
-                                    folders: Some(folders.clone()),
+                                    folders: Some(list.clone()),
                                     cover: None,
                                     tracks: None,
                                 },
-                                FileViewContent::Files { cover, tracks } => CacheEntry {
+                                FileViewContent::Files { cover, list, .. } => CacheEntry {
                                     path: k.clone(),
                                     folders: None,
                                     cover: cover.as_ref().map(Into::into),
-                                    tracks: Some(tracks.iter().map(Into::into).collect()),
+                                    tracks: Some(list.iter().map(Into::into).collect()),
                                 },
                             };
                             entries.push(entry);
@@ -231,13 +241,20 @@ impl From<FileSyncEntry> for FileViewContent {
     fn from(value: FileSyncEntry) -> Self {
         if value.dirs.is_empty() {
             let cover = value.cover;
-            let mut tracks = value.tracks;
-            tracks.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-            FileViewContent::Files { cover, tracks }
+            let mut list = value.tracks;
+            list.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+            FileViewContent::Files {
+                cover,
+                list,
+                playing: None,
+            }
         } else {
-            let mut folders = value.dirs;
-            folders.sort_unstable();
-            FileViewContent::Folders(folders)
+            let mut list = value.dirs;
+            list.sort_unstable();
+            FileViewContent::Folders {
+                list,
+                playing: None,
+            }
         }
     }
 }

@@ -40,19 +40,35 @@ pub enum ChangeDirection<'a> {
 
 #[derive(Debug, Clone)]
 pub enum FileViewContent {
-    Folders(Vec<String>),
+    Folders {
+        list: Vec<String>,
+        playing: Option<usize>,
+    },
     Files {
         cover: Option<Element>,
-        tracks: Vec<Element>,
+        list: Vec<Element>,
+        playing: Option<usize>,
     },
 }
 
 #[derive(Debug, Clone)]
 pub enum TagViewContent {
-    Genres(Vec<String>),
-    Artists(Vec<String>),
-    Albums(Vec<String>),
-    Tracks(Vec<Element>),
+    Genres {
+        list: Vec<String>,
+        playing: Option<usize>,
+    },
+    Artists {
+        list: Vec<String>,
+        playing: Option<usize>,
+    },
+    Albums {
+        list: Vec<String>,
+        playing: Option<usize>,
+    },
+    Tracks {
+        list: Vec<Element>,
+        playing: Option<usize>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -293,8 +309,26 @@ impl Backend {
     }
 
     pub fn fileview_content(&self) -> FileViewContent {
+        let (mutex, _) = &*self.shared;
+        let data = mutex.lock().unwrap();
         let f = self.fileview.lock().unwrap();
-        f.content()
+        let mut content = f.content();
+        if let Some(file) = &data.current_track {
+            match &mut content {
+                FileViewContent::Folders { list, playing } => {
+                    if let Some(wo_pref) = file.strip_prefix(f.prefix())
+                        && let Some(wo_curr) = wo_pref.strip_prefix(f.current())
+                        && let Some(dir) = wo_curr.split('/').collect::<Vec<&str>>().get(1)
+                    {
+                        *playing = list.iter().position(|n| n == dir);
+                    }
+                }
+                FileViewContent::Files { list, playing, .. } => {
+                    *playing = list.iter().position(|t| &t.file == file);
+                }
+            }
+        }
+        content
     }
 
     pub fn fileview_sync(&self) -> bool {
@@ -329,8 +363,34 @@ impl Backend {
     }
 
     pub fn tagview_content(&self) -> TagViewContent {
+        let (mutex, _) = &*self.shared;
+        let data = mutex.lock().unwrap();
         let t = self.tagview.lock().unwrap();
-        t.content()
+        let current = t.current();
+        let mut content = t.content();
+        if let Some(file) = &data.current_track
+            && let Some(tag) = t.tag(file)
+        {
+            match &mut content {
+                TagViewContent::Genres { list, playing } => {
+                    *playing = list.iter().position(|n| n == &tag.genre);
+                }
+                TagViewContent::Artists { list, playing } => {
+                    *playing = list
+                        .iter()
+                        .position(|n| current[0] == tag.genre && n == &tag.artist);
+                }
+                TagViewContent::Albums { list, playing } => {
+                    *playing = list.iter().position(|n| {
+                        current[0] == tag.genre && current[1] == tag.artist && n == &tag.album
+                    });
+                }
+                TagViewContent::Tracks { list, playing } => {
+                    *playing = list.iter().position(|t| &t.file == file);
+                }
+            }
+        }
+        content
     }
 
     pub fn tagview_sync(&self) -> bool {
